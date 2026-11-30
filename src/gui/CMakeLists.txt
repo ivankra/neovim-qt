@@ -34,6 +34,12 @@ else()
 		input_unix.cpp
 		printinfo_stdout.cpp
 		)
+	# Optional, for dark title bars on X11
+	find_package(X11)
+	if(X11_xcb_FOUND)
+		set(LIBS_PLATFORM ${X11_xcb_LIB})
+		set(DEFINES_PLATFORM NEOVIMQT_HAVE_XCB)
+	endif()
 endif()
 
 add_subdirectory(shellwidget)
@@ -55,7 +61,9 @@ add_library(neovim-qt-gui
 	treeview.cpp
 	${SRCS_PLATFORM}
 	${NEOVIM_RCC_SOURCES})
-target_link_libraries(neovim-qt-gui ${QTLIBS} qshellwidget neovim-qt)
+target_link_libraries(neovim-qt-gui ${QTLIBS} qshellwidget neovim-qt ${LIBS_PLATFORM})
+target_include_directories(neovim-qt-gui PRIVATE ${X11_xcb_INCLUDE_PATH})
+target_compile_definitions(neovim-qt-gui PRIVATE ${DEFINES_PLATFORM})
 
 
 add_executable(nvim-qt WIN32 MACOSX_BUNDLE main.cpp
