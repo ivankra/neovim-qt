@@ -371,9 +371,9 @@ void Shell::setAttached(bool attached)
 
 		updateClientInfo();
 
-		if (m_nvim->connectionType() == NeovimConnector::SpawnedConnection) {
+		if (m_isNeovimLocal || m_nvim->connectionType() == NeovimConnector::SpawnedConnection) {
 			// Re-add runtime to rtp: plugin managers (e.g. lazy.nvim) may have reset it.
-			// but only if nvim is spawned
+			// but only if nvim is local, the path is meaningless elsewhere
 			auto runtimeDir = App::getRuntimePath();
 			if (!runtimeDir.isEmpty()) {
 				const QString rtpCmd{ QString{ "let &rtp.=',%1'" }.arg(runtimeDir) };
@@ -727,7 +727,13 @@ void Shell::handleRedraw(const QByteArray& name, const QVariantList& opargs)
 		handleGridScroll(opargs);
 	} else if (name == "hl_group_set") {
 		handleHighlightGroupSet(opargs);
-	} else {
+	}
+	else if (name == "restart") {
+		if (!opargs.isEmpty()) {
+			emit neovimRestart(m_nvim->decode(opargs.at(0).toByteArray()));
+		}
+	}
+	else {
 		// Uncomment for writing new event handling code.
 		// qDebug() << "Received unknown redraw notification" << name << opargs;
 	}
