@@ -35,7 +35,7 @@ endfunction
 " Notify the GUI when exiting Neovim
 augroup nvim_gui_shim
   autocmd!
-  autocmd VimLeave * call GuiClose()
+  autocmd VimLeave * if get(v:, 'exitreason', '') !~# '^restart' | call GuiClose() | endif
 augroup END
 
 " A replacement for foreground()

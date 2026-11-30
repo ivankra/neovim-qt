@@ -48,6 +48,7 @@ private slots:
 	void neovimMaximized(bool);
 	void neovimForeground();
 	void neovimSuspend();
+	void neovimRestart(const QString& address);
 	void neovimFullScreen(bool);
 	void neovimFrameless(bool);
 	void neovimGuiCloseRequest(int);
@@ -67,6 +68,7 @@ private slots:
 
 private:
 	void init(NeovimConnector *);
+	bool attachToRestartedNeovim() noexcept;
 
 	NeovimConnector* m_nvim{ nullptr };
 	ErrorWidget* m_errorWidget{ nullptr };
@@ -78,8 +80,9 @@ private:
 	bool m_inCloseEvent{ false };
 	ContextMenu* m_contextMenu{ nullptr };
 	ScrollBar* m_scrollbar{ nullptr };
-	Tabline m_tabline;
+	Tabline* m_tabline{ nullptr };
 	int m_exitStatus{ 0 };
+	QString m_restartAddress;
 
 	// GuiAdaptive Color/Font/Style
 	bool m_isAdaptiveColorEnabled{ false };

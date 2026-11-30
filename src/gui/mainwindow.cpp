@@ -8,6 +8,7 @@
 #include <QSettings>
 #include <QStyleFactory>
 #include <QToolBar>
+#include <utility>
 
 #if defined(NEOVIMQT_HAVE_XCB) && QT_CONFIG(xcb) && QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
 #define NEOVIMQT_X11_THEME_VARIANT
@@ -71,7 +72,6 @@ static void SetDefaultWindowSize(QWidget& widget) noexcept
 
 MainWindow::MainWindow(NeovimConnector* c, QWidget* parent) noexcept
 	: QMainWindow{ parent }
-	, m_tabline{ *c, this }
 	, m_defaultFont{ font() }
 	, m_defaultPalette{ palette() }
 {
@@ -98,14 +98,20 @@ void MainWindow::init(NeovimConnector *c)
 	}
 
 	if (m_nvim) {
+		disconnect(m_nvim, nullptr, this, nullptr);
 		m_nvim->deleteLater();
 	}
+
+	if (m_tabline) {
+		m_tabline->deleteLater();
+	}
+	m_tabline = new Tabline{ *c, this };
 
 	m_shell = new Shell(c);
 	m_shell->setParent(this);
 	m_shell->installEventFilter(this);
 
-	addToolBar(&m_tabline);
+	addToolBar(m_tabline);
 
 	m_nvim = c;
 
@@ -149,6 +155,8 @@ void MainWindow::init(NeovimConnector *c)
 			this, &MainWindow::neovimForeground);
 	connect(m_shell, &Shell::neovimSuspend,
 			this, &MainWindow::neovimSuspend);
+	connect(m_shell, &Shell::neovimRestart,
+			this, &MainWindow::neovimRestart);
 	connect(m_shell, &Shell::neovimFullScreen,
 			this, &MainWindow::neovimFullScreen);
 	connect(m_shell, &Shell::neovimFrameless,
@@ -192,6 +200,9 @@ void MainWindow::init(NeovimConnector *c)
 /** The Neovim process has exited */
 void MainWindow::neovimExited(int status)
 {
+	if (attachToRestartedNeovim()) {
+		return;
+	}
 	status = m_exitStatus; //status is only 1 byte so we use m_exitStatus
 	if (m_nvim->errorCause() != NeovimConnector::NoError) {
 		m_errorWidget->setText(m_nvim->errorString());
@@ -205,6 +216,9 @@ void MainWindow::neovimExited(int status)
 }
 void MainWindow::neovimError(NeovimConnector::NeovimError err)
 {
+	if (attachToRestartedNeovim()) {
+		return;
+	}
 	switch(err) {
 	case NeovimConnector::FailedToStart:
 		m_errorWidget->setText("Unable to start nvim: " + m_nvim->errorString() + "<br>("
@@ -304,6 +318,21 @@ void MainWindow::neovimGuiCloseRequest(int status)
 		qDebug() << __func__ << "Handling close event" << status;
 		close();
 	}
+}
+
+/// :restart started a new server, attach to it once the old one is gone.
+void MainWindow::neovimRestart(const QString& address)
+{
+	m_restartAddress = address;
+}
+
+bool MainWindow::attachToRestartedNeovim() noexcept
+{
+	if (m_restartAddress.isEmpty()) {
+		return false;
+	}
+	init(NeovimConnector::connectToNeovim(std::exchange(m_restartAddress, {})));
+	return true;
 }
 
 void MainWindow::reconnectNeovim()
