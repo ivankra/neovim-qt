@@ -46,6 +46,8 @@ public:
 	bool isNeovimBusy() const noexcept { return m_neovimBusy; }
 
 	bool isNeovimAttached() const noexcept { return m_attached; }
+	/// Neovim runs on this machine even if not spawned, e.g. after :restart
+	void setNeovimIsLocal() noexcept { m_isNeovimLocal = true; }
 
 	PopupMenu& getPopupMenu() noexcept
 	{
@@ -217,6 +219,7 @@ private slots:
 private:
 	bool m_init_called{ false };
 	bool m_attached{ false };
+	bool m_isNeovimLocal{ false };
 	bool m_shown{ false };
 	NeovimConnector* m_nvim{ nullptr };
 
