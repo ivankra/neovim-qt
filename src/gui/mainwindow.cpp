@@ -9,11 +9,47 @@
 #include <QStyleFactory>
 #include <QToolBar>
 
+#if defined(NEOVIMQT_HAVE_XCB) && QT_CONFIG(xcb) && QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+#define NEOVIMQT_X11_THEME_VARIANT
+#include <QStyleHints>
+#include <cstdlib>
+#include <xcb/xcb.h>
+#endif
+
 namespace NeovimQt {
 
 static QString DefaultWindowTitle() noexcept
 {
 	return "Neovim";
+}
+
+/// Qt follows the system color scheme in title bars on Windows, but not on
+/// X11, where mutter-based WMs read _GTK_THEME_VARIANT. Set it like GTK does.
+static void UpdateX11TitleBarTheme(const QWidget& window) noexcept
+{
+#ifdef NEOVIMQT_X11_THEME_VARIANT
+	auto* x11{ qGuiApp->nativeInterface<QNativeInterface::QX11Application>() };
+	xcb_connection_t* c{ x11 ? x11->connection() : nullptr };
+	const WId id{ window.internalWinId() };
+	if (!c || !id) {
+		return;
+	}
+	auto atom = [c](const char* name) noexcept {
+		auto* reply{ xcb_intern_atom_reply(c, xcb_intern_atom(c, 0, qstrlen(name), name), nullptr) };
+		const xcb_atom_t result{ reply ? reply->atom : xcb_atom_t{ XCB_ATOM_NONE } };
+		std::free(reply);
+		return result;
+	};
+	const xcb_atom_t variant{ atom("_GTK_THEME_VARIANT") };
+	if (qGuiApp->styleHints()->colorScheme() == Qt::ColorScheme::Dark) {
+		xcb_change_property(c, XCB_PROP_MODE_REPLACE, id, variant, atom("UTF8_STRING"), 8, 4, "dark");
+	} else {
+		xcb_delete_property(c, id, variant);
+	}
+	xcb_flush(c);
+#else
+	Q_UNUSED(window);
+#endif
 }
 
 static void SetDefaultWindowSize(QWidget& widget) noexcept
@@ -46,6 +82,10 @@ MainWindow::MainWindow(NeovimConnector* c, QWidget* parent) noexcept
 	setCentralWidget(&m_stack);
 
 	setWindowTitle(DefaultWindowTitle());
+#ifdef NEOVIMQT_X11_THEME_VARIANT
+	connect(qGuiApp->styleHints(), &QStyleHints::colorSchemeChanged,
+			this, [this]() { UpdateX11TitleBarTheme(*this); });
+#endif
 
 	init(c);
 }
@@ -306,6 +346,15 @@ void MainWindow::changeEvent(QEvent* ev)
 		emit activeChanged(*this);
 	}
 	QWidget::changeEvent(ev);
+}
+
+bool MainWindow::event(QEvent* ev)
+{
+	// Sent before the window is mapped: no light title bar flash.
+	if (ev->type() == QEvent::WinIdChange) {
+		UpdateX11TitleBarTheme(*this);
+	}
+	return QMainWindow::event(ev);
 }
 
 void MainWindow::handleNeovimAttachment(bool attached)
