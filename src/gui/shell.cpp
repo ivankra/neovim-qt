@@ -693,6 +693,10 @@ void Shell::handleRedraw(const QByteArray& name, const QVariantList& opargs)
 		handleBusy(false);
 	} else if (name == "option_set") {
 		handleSetOption(opargs);
+	} else if (name == "restart") {
+		if (!opargs.isEmpty()) {
+			emit neovimRestart(m_nvim->decode(opargs.at(0).toByteArray()));
+		}
 	} else if (name == "suspend") {
 		if (isWindow()) {
 			setWindowState(windowState() | Qt::WindowMinimized);

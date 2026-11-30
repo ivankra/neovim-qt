@@ -91,6 +91,7 @@ signals:
 	void neovimForeground();
 	void neovimOpacity(double);
 	void neovimSuspend();
+	void neovimRestart(const QString& address);
 	void neovimFullScreen(bool);
 	void neovimFrameless(bool);
 	void neovimGuiCloseRequest(int status = 0);
