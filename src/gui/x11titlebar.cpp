@@ -25,12 +25,12 @@ static xcb_connection_t* X11Connection() noexcept
 
 /// color-scheme is 0 (no preference), 1 (dark) or 2 (light). Read() wraps
 /// it in an extra variant.
-static bool IsPortalDark(QVariant value) noexcept
+static uint PortalColorScheme(QVariant value) noexcept
 {
 	while (value.metaType() == QMetaType::fromType<QDBusVariant>()) {
 		value = value.value<QDBusVariant>().variant();
 	}
-	return value.toUInt() == 1;
+	return value.toUInt();
 }
 
 X11TitleBar::X11TitleBar(QWidget& window) noexcept
@@ -43,15 +43,15 @@ X11TitleBar::X11TitleBar(QWidget& window) noexcept
 	window.installEventFilter(this);
 	connect(qGuiApp->styleHints(), &QStyleHints::colorSchemeChanged, this, &X11TitleBar::update);
 
-	// Qt only knows the color scheme with some platform themes, so also ask
-	// the desktop portal, like GTK does. Blocking: needed before the first map.
+	// Ask the desktop portal like GTK does: Qt's color scheme depends on the
+	// platform theme and can be wrong. Blocking: needed before the first map.
 	QDBusConnection bus{ QDBusConnection::sessionBus() };
 	QDBusMessage read{ QDBusMessage::createMethodCall(
 		cs_portalService, cs_portalPath, cs_portalSettings, "Read") };
 	read << cs_appearance << cs_colorScheme;
 	const QDBusMessage reply{ bus.call(read, QDBus::Block, 1000) };
 	if (reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty()) {
-		m_portalDark = IsPortalDark(reply.arguments().constFirst());
+		m_portalColorScheme = PortalColorScheme(reply.arguments().constFirst());
 	}
 	bus.connect(cs_portalService, cs_portalPath, cs_portalSettings, "SettingChanged", this,
 		SLOT(portalSettingChanged(QString, QString, QDBusVariant)));
@@ -70,20 +70,20 @@ void X11TitleBar::portalSettingChanged(
 	const QString& ns, const QString& key, const QDBusVariant& value)
 {
 	if (ns == cs_appearance && key == cs_colorScheme) {
-		m_portalDark = IsPortalDark(value.variant());
+		m_portalColorScheme = PortalColorScheme(value.variant());
 		update();
 	}
 }
 
 bool X11TitleBar::isDark() const noexcept
 {
-	switch (qGuiApp->styleHints()->colorScheme()) {
-	case Qt::ColorScheme::Dark:
+	switch (m_portalColorScheme) {
+	case 1:
 		return true;
-	case Qt::ColorScheme::Light:
+	case 2:
 		return false;
-	default:
-		return m_portalDark;
+	default: // no portal or no preference
+		return qGuiApp->styleHints()->colorScheme() == Qt::ColorScheme::Dark;
 	}
 }
 
