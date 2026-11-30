@@ -390,9 +390,9 @@ void Shell::setAttached(bool attached)
 
 		updateClientInfo();
 
-		if (m_nvim->connectionType() == NeovimConnector::SpawnedConnection) {
+		if (m_isNeovimLocal || m_nvim->connectionType() == NeovimConnector::SpawnedConnection) {
 			// Re-add runtime to rtp: plugin managers (e.g. lazy.nvim) may have reset it.
-			// but only if nvim is spawned
+			// but only if nvim is local, the path is meaningless elsewhere
 			auto runtimeDir = App::getRuntimePath();
 			if (!runtimeDir.isEmpty()) {
 				const QString rtpCmd{ QString{ "let &rtp.=',%1'" }.arg(runtimeDir) };

@@ -299,6 +299,8 @@ bool MainWindow::attachToRestartedNeovim() noexcept
 		return false;
 	}
 	init(NeovimConnector::connectToNeovim(std::exchange(m_restartAddress, {})));
+	// Neovim only supports :restart when it runs on the same machine as UI
+	m_shell->setNeovimIsLocal();
 	return true;
 }
 
