@@ -26,7 +26,7 @@ private:
 	void update() noexcept;
 
 	QWidget& m_window;
-	bool m_portalDark{ false };
+	uint m_portalColorScheme{ 0 };
 };
 
 } // namespace NeovimQt
