@@ -98,6 +98,7 @@ signals:
 	void neovimIsUnsupported();
 	void neovimShowContextMenu();
 	void colorsChanged();
+	void backgroundTypeChanged(bool isDark);
 
 	// GuiAdaptive Color/Font Signals
 	void setGuiAdaptiveColorEnabled(bool isEnabled);

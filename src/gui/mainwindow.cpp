@@ -9,6 +9,10 @@
 #include <QStyleFactory>
 #include <QToolBar>
 
+#ifdef NEOVIMQT_X11_TITLE_BAR
+#include "x11titlebar.h"
+#endif
+
 namespace NeovimQt {
 
 static QString DefaultWindowTitle() noexcept
@@ -46,6 +50,9 @@ MainWindow::MainWindow(NeovimConnector* c, QWidget* parent) noexcept
 	setCentralWidget(&m_stack);
 
 	setWindowTitle(DefaultWindowTitle());
+#ifdef NEOVIMQT_X11_TITLE_BAR
+	m_x11TitleBar = new X11TitleBar{ *this };
+#endif
 
 	init(c);
 }
@@ -127,6 +134,9 @@ void MainWindow::init(NeovimConnector *c)
 	connect(m_shell, &Shell::neovimIsUnsupported,
 			this, &MainWindow::neovimIsUnsupported);
 	connect(m_shell, &Shell::neovimShowContextMenu, m_contextMenu, &ContextMenu::showContextMenu);
+#ifdef NEOVIMQT_X11_TITLE_BAR
+	connect(m_shell, &Shell::backgroundTypeChanged, m_x11TitleBar, &X11TitleBar::setDark);
+#endif
 
 	// GuiAdaptive Color/Font/Style Signal/Slot Connections
 	connect(m_shell, &Shell::setGuiAdaptiveColorEnabled,
