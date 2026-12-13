@@ -16,6 +16,8 @@
 
 namespace NeovimQt {
 
+class X11TitleBar;
+
 class MainWindow: public QMainWindow
 {
 	Q_OBJECT
@@ -84,6 +86,7 @@ private:
 	bool m_isAdaptiveFontEnabled{ false };
 	QFont m_defaultFont;
 	QPalette m_defaultPalette;
+	X11TitleBar* m_x11TitleBar{ nullptr };
 
 	bool m_isActive{ false };
 

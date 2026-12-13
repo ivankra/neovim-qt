@@ -57,6 +57,16 @@ add_library(neovim-qt-gui
 	${NEOVIM_RCC_SOURCES})
 target_link_libraries(neovim-qt-gui ${QTLIBS} qshellwidget neovim-qt)
 
+if(NOT WIN32 AND NOT APPLE)
+	find_package(X11)
+	if(X11_xcb_FOUND AND Qt6_VERSION VERSION_GREATER_EQUAL 6.2)
+		target_sources(neovim-qt-gui PRIVATE x11titlebar.cpp)
+		target_include_directories(neovim-qt-gui PRIVATE ${X11_xcb_INCLUDE_PATH})
+		target_link_libraries(neovim-qt-gui ${X11_xcb_LIB})
+		target_compile_definitions(neovim-qt-gui PRIVATE NEOVIMQT_X11_TITLE_BAR)
+	endif()
+endif()
+
 
 add_executable(nvim-qt WIN32 MACOSX_BUNDLE main.cpp
 	${NEOVIM_RCC_SOURCES}

@@ -2088,6 +2088,8 @@ void Shell::handleGetBackgroundOption(quint32 msgid, quint64 fun, const QVariant
 		setBackgroundType(Background::Light);
 		update();
 	}
+
+	emit backgroundTypeChanged(getBackgroundType() == Background::Dark);
 }
 
 } // namespace NeovimQt

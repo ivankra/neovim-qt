@@ -9,6 +9,10 @@
 #include <QStyleFactory>
 #include <QToolBar>
 
+#ifdef NEOVIMQT_X11_TITLE_BAR
+#include "x11titlebar.h"
+#endif
+
 namespace NeovimQt {
 
 static QString DefaultWindowTitle() noexcept
@@ -46,6 +50,9 @@ MainWindow::MainWindow(NeovimConnector* c, QWidget* parent) noexcept
 	setCentralWidget(&m_stack);
 
 	setWindowTitle(DefaultWindowTitle());
+#ifdef NEOVIMQT_X11_TITLE_BAR
+	m_x11TitleBar = new X11TitleBar{ *this };
+#endif
 
 	init(c);
 }
@@ -63,6 +70,9 @@ void MainWindow::init(NeovimConnector *c)
 
 	m_shell = new Shell(c);
 	m_shell->setParent(this);
+#ifdef NEOVIMQT_X11_TITLE_BAR
+	connect(m_shell, &Shell::backgroundTypeChanged, m_x11TitleBar, &X11TitleBar::setDark);
+#endif
 
 	addToolBar(&m_tabline);
 
