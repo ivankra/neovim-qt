@@ -12,6 +12,9 @@
 #ifdef NEOVIMQT_X11_TITLE_BAR
 #include "x11titlebar.h"
 #endif
+#ifdef NEOVIMQT_WAYLAND_TITLE_BAR
+#include "waylandtitlebar.h"
+#endif
 
 namespace NeovimQt {
 
@@ -52,6 +55,11 @@ MainWindow::MainWindow(NeovimConnector* c, QWidget* parent) noexcept
 	setWindowTitle(DefaultWindowTitle());
 #ifdef NEOVIMQT_X11_TITLE_BAR
 	m_x11TitleBar = new X11TitleBar{ *this };
+#endif
+#ifdef NEOVIMQT_WAYLAND_TITLE_BAR
+	if (QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) {
+		m_waylandTitleBar = new WaylandTitleBar{ this };
+	}
 #endif
 
 	init(c);
@@ -136,6 +144,12 @@ void MainWindow::init(NeovimConnector *c)
 	connect(m_shell, &Shell::neovimShowContextMenu, m_contextMenu, &ContextMenu::showContextMenu);
 #ifdef NEOVIMQT_X11_TITLE_BAR
 	connect(m_shell, &Shell::backgroundTypeChanged, m_x11TitleBar, &X11TitleBar::setDark);
+#endif
+#ifdef NEOVIMQT_WAYLAND_TITLE_BAR
+	if (m_waylandTitleBar) {
+		connect(
+			m_shell, &Shell::backgroundTypeChanged, m_waylandTitleBar, &WaylandTitleBar::setDark);
+	}
 #endif
 
 	// GuiAdaptive Color/Font/Style Signal/Slot Connections

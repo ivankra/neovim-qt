@@ -17,6 +17,7 @@
 namespace NeovimQt {
 
 class X11TitleBar;
+class WaylandTitleBar;
 
 class MainWindow: public QMainWindow
 {
@@ -87,6 +88,7 @@ private:
 	QFont m_defaultFont;
 	QPalette m_defaultPalette;
 	X11TitleBar* m_x11TitleBar{ nullptr };
+	WaylandTitleBar* m_waylandTitleBar{ nullptr };
 
 	bool m_isActive{ false };
 

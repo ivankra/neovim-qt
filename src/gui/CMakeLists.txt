@@ -65,6 +65,8 @@ if(NOT WIN32 AND NOT APPLE)
 		target_link_libraries(neovim-qt-gui ${X11_xcb_LIB})
 		target_compile_definitions(neovim-qt-gui PRIVATE NEOVIMQT_X11_TITLE_BAR)
 	endif()
+	target_sources(neovim-qt-gui PRIVATE waylandtitlebar.cpp)
+	target_compile_definitions(neovim-qt-gui PRIVATE NEOVIMQT_WAYLAND_TITLE_BAR)
 endif()
 
 
