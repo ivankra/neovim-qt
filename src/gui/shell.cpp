@@ -425,6 +425,8 @@ void Shell::init()
 	connect(
 		m_nvim->api0(), &NeovimApi0::neovimNotification, this, &Shell::handleNeovimNotification);
 	connect(m_nvim->api0(), &NeovimApi0::on_ui_try_resize, this, &Shell::neovimResizeFinished);
+	// A failed resize must not block later ones
+	connect(m_nvim->api0(), &NeovimApi0::err_ui_try_resize, this, &Shell::neovimResizeFinished);
 
 	QRect screenRect{};
 	if (this->screen()) {
@@ -1731,8 +1733,9 @@ bool Shell::event(QEvent *event)
 /// row/column count.
 void Shell::resizeNeovim(const QSize& newSize)
 {
-	int n_cols = newSize.width()/cellSize().width();
-	int n_rows = newSize.height()/cellSize().height();
+	// Neovim rejects a 0x0 grid, e.g. when the window is a few pixels small
+	const int n_cols = qMax(1, newSize.width() / cellSize().width());
+	const int n_rows = qMax(1, newSize.height() / cellSize().height());
 	resizeNeovim(n_cols, n_rows);
 }
 
