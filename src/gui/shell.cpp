@@ -1739,30 +1739,29 @@ void Shell::resizeNeovim(const QSize& newSize)
 /// Resize remote Neovim.
 ///
 /// Neovim ignores concurrent resizes. If you call this method while
-/// a resize is already in progress, the later call is delayed until
+/// a resize is already in progress, the latest call is delayed until
 /// the previous one is finished.
 void Shell::resizeNeovim(int n_cols, int n_rows)
 {
-	if (!m_nvim || (n_cols == columns() && n_rows == rows())) {
+	if (!m_nvim) {
 		return;
 	}
 
-	auto newsize = QSize(n_cols, n_rows);
-
-	if (m_resizing.isValid() && m_resizing == newsize) {
-		// Do not trigger two consecutive resizes for the same size.
-		// Neovim may fail to resize and issue a resize event that
-		// would result in a loop
-		return;
-	}
+	const QSize newsize{ n_cols, n_rows };
 
 	if (m_resizing.isValid()) {
-		m_resize_neovim_pending = newsize;
+		// The latest size wins, even if it's the one in flight or the
+		// current one: an earlier pending size is stale.
+		m_resize_neovim_pending = (newsize == m_resizing) ? QSize() : newsize;
+		return;
 	}
-	else {
-		m_nvim->api0()->ui_try_resize(n_cols, n_rows);
-		m_resizing = newsize;
+
+	if (n_cols == columns() && n_rows == rows()) {
+		return;
 	}
+
+	m_nvim->api0()->ui_try_resize(n_cols, n_rows);
+	m_resizing = newsize;
 }
 
 void Shell::resizeEvent(QResizeEvent *ev)
@@ -1784,9 +1783,9 @@ void Shell::neovimResizeFinished()
 	m_resizing = QSize();
 
 	if (m_resize_neovim_pending.isValid()) {
-		resizeNeovim(m_resize_neovim_pending.width(),
-				m_resize_neovim_pending.height());
+		const QSize pending{ m_resize_neovim_pending };
 		m_resize_neovim_pending = QSize();
+		resizeNeovim(pending.width(), pending.height());
 	}
 }
 
