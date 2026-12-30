@@ -47,6 +47,9 @@ MainWindow::MainWindow(NeovimConnector* c, QWidget* parent) noexcept
 
 	setWindowTitle(DefaultWindowTitle());
 
+	m_snapTimer.setSingleShot(true);
+	connect(&m_snapTimer, &QTimer::timeout, this, &MainWindow::snapToGrid);
+
 	init(c);
 }
 
@@ -320,10 +323,19 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* ev)
 
 /// Let the window manager resize the window in whole grid cells:
 /// window size = base + n * cell, where base is everything but the shell.
-/// Only X11 (and XWayland) supports this; Wayland has no size increments.
+/// Only X11 (and XWayland) supports this; on Wayland, see snapToGrid().
 void MainWindow::updateSizeHints() noexcept
 {
-	if (!m_shell || QGuiApplication::platformName() != QLatin1String("xcb")) {
+	if (!m_shell) {
+		return;
+	}
+	if (QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) {
+		// Not right away: QtWayland may be applying a configure, which would
+		// override our size
+		m_snapTimer.start(0);
+		return;
+	}
+	if (QGuiApplication::platformName() != QLatin1String("xcb")) {
 		return;
 	}
 	const QSize cell{ m_shell->cellSize() };
@@ -341,6 +353,42 @@ void MainWindow::updateSizeHints() noexcept
 	}
 	setSizeIncrement(cell);
 	setBaseSize(base);
+}
+
+/// Wayland has no size increments, but a floating window may be smaller than
+/// the compositor asks, so round its size down to whole grid cells, as foot
+/// does. The window edge trails the pointer while resizing.
+void MainWindow::snapToGrid() noexcept
+{
+	if (!m_shell || (windowState() & (Qt::WindowMaximized | Qt::WindowFullScreen))) {
+		return;
+	}
+	const QSize cell{ m_shell->cellSize() };
+	const QSize shell{ m_shell->size() };
+	if (cell.isEmpty()) {
+		return;
+	}
+	// Round down, or up if that's below the minimum size: Muffin (Cinnamon)
+	// resizes Wayland windows below the minimum size they ask for
+	auto snap = [](int len, int extra, int cell, int min) noexcept
+	{
+		len -= extra;
+		while (len < min) {
+			len += cell;
+		}
+		return len;
+	};
+	const QSize snapped{ snap(width(), shell.width() % cell.width(), cell.width(), minimumWidth()),
+		snap(height(), shell.height() % cell.height(), cell.height(), minimumHeight()) };
+	if (snapped == size()) {
+		m_snapRetries = 0;
+		return;
+	}
+	resize(snapped);
+	// A configure may still override it, e.g. at startup: check again
+	if (m_snapRetries++ < 3) {
+		m_snapTimer.start(100);
+	}
 }
 
 void MainWindow::handleNeovimAttachment(bool attached)

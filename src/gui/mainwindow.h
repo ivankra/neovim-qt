@@ -5,6 +5,7 @@
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QTabBar>
+#include <QTimer>
 
 #include "contextmenu.h"
 #include "errorwidget.h"
@@ -87,10 +88,13 @@ private:
 	QPalette m_defaultPalette;
 
 	bool m_isActive{ false };
+	QTimer m_snapTimer;
+	int m_snapRetries{ 0 };
 
 	void updateAdaptiveColor() noexcept;
 	void updateAdaptiveFont() noexcept;
 	void updateSizeHints() noexcept;
+	void snapToGrid() noexcept;
 };
 
 } // namespace NeovimQt
