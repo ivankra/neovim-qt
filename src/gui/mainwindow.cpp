@@ -8,6 +8,14 @@
 #include <QSettings>
 #include <QStyleFactory>
 #include <QToolBar>
+#include <utility>
+
+#ifdef NEOVIMQT_X11_TITLE_BAR
+#include "x11titlebar.h"
+#endif
+#ifdef NEOVIMQT_WAYLAND_TITLE_BAR
+#include "waylandtitlebar.h"
+#endif
 
 namespace NeovimQt {
 
@@ -35,7 +43,6 @@ static void SetDefaultWindowSize(QWidget& widget) noexcept
 
 MainWindow::MainWindow(NeovimConnector* c, QWidget* parent) noexcept
 	: QMainWindow{ parent }
-	, m_tabline{ *c, this }
 	, m_defaultFont{ font() }
 	, m_defaultPalette{ palette() }
 {
@@ -46,6 +53,17 @@ MainWindow::MainWindow(NeovimConnector* c, QWidget* parent) noexcept
 	setCentralWidget(&m_stack);
 
 	setWindowTitle(DefaultWindowTitle());
+#ifdef NEOVIMQT_X11_TITLE_BAR
+	m_x11TitleBar = new X11TitleBar{ *this };
+#endif
+#ifdef NEOVIMQT_WAYLAND_TITLE_BAR
+	if (QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) {
+		m_waylandTitleBar = new WaylandTitleBar{ this };
+	}
+#endif
+
+	m_snapTimer.setSingleShot(true);
+	connect(&m_snapTimer, &QTimer::timeout, this, &MainWindow::snapToGrid);
 
 	init(c);
 }
@@ -58,13 +76,20 @@ void MainWindow::init(NeovimConnector *c)
 	}
 
 	if (m_nvim) {
+		disconnect(m_nvim, nullptr, this, nullptr);
 		m_nvim->deleteLater();
 	}
 
+	if (m_tabline) {
+		m_tabline->deleteLater();
+	}
+	m_tabline = new Tabline{ *c, this };
+
 	m_shell = new Shell(c);
 	m_shell->setParent(this);
+	m_shell->installEventFilter(this);
 
-	addToolBar(&m_tabline);
+	addToolBar(m_tabline);
 
 	m_nvim = c;
 
@@ -108,6 +133,7 @@ void MainWindow::init(NeovimConnector *c)
 			this, &MainWindow::neovimForeground);
 	connect(m_shell, &Shell::neovimSuspend,
 			this, &MainWindow::neovimSuspend);
+	connect(m_shell, &Shell::neovimRestart, this, &MainWindow::neovimRestart);
 	connect(m_shell, &Shell::neovimFullScreen,
 			this, &MainWindow::neovimFullScreen);
 	connect(m_shell, &Shell::neovimFrameless,
@@ -127,6 +153,15 @@ void MainWindow::init(NeovimConnector *c)
 	connect(m_shell, &Shell::neovimIsUnsupported,
 			this, &MainWindow::neovimIsUnsupported);
 	connect(m_shell, &Shell::neovimShowContextMenu, m_contextMenu, &ContextMenu::showContextMenu);
+#ifdef NEOVIMQT_X11_TITLE_BAR
+	connect(m_shell, &Shell::backgroundTypeChanged, m_x11TitleBar, &X11TitleBar::setDark);
+#endif
+#ifdef NEOVIMQT_WAYLAND_TITLE_BAR
+	if (m_waylandTitleBar) {
+		connect(
+			m_shell, &Shell::backgroundTypeChanged, m_waylandTitleBar, &WaylandTitleBar::setDark);
+	}
+#endif
 
 	// GuiAdaptive Color/Font/Style Signal/Slot Connections
 	connect(m_shell, &Shell::setGuiAdaptiveColorEnabled,
@@ -139,6 +174,7 @@ void MainWindow::init(NeovimConnector *c)
 			this, &MainWindow::showGuiAdaptiveStyleList);
 	connect(m_shell, &Shell::colorsChanged,
 			this, &MainWindow::updateAdaptiveColor);
+	connect(m_shell, &Shell::shellFontChanged, this, &MainWindow::updateSizeHints);
 
 	m_shell->setFocus(Qt::OtherFocusReason);
 
@@ -150,6 +186,9 @@ void MainWindow::init(NeovimConnector *c)
 /** The Neovim process has exited */
 void MainWindow::neovimExited(int status)
 {
+	if (attachToRestartedNeovim()) {
+		return;
+	}
 	status = m_exitStatus; //status is only 1 byte so we use m_exitStatus
 	if (m_nvim->errorCause() != NeovimConnector::NoError) {
 		m_errorWidget->setText(m_nvim->errorString());
@@ -163,6 +202,9 @@ void MainWindow::neovimExited(int status)
 }
 void MainWindow::neovimError(NeovimConnector::NeovimError err)
 {
+	if (attachToRestartedNeovim()) {
+		return;
+	}
 	switch(err) {
 	case NeovimConnector::FailedToStart:
 		m_errorWidget->setText("Unable to start nvim: " + m_nvim->errorString() + "<br>("
@@ -264,6 +306,23 @@ void MainWindow::neovimGuiCloseRequest(int status)
 	}
 }
 
+/// :restart started a new server, attach to it once the old one is gone.
+void MainWindow::neovimRestart(const QString& address)
+{
+	m_restartAddress = address;
+}
+
+bool MainWindow::attachToRestartedNeovim() noexcept
+{
+	if (m_restartAddress.isEmpty()) {
+		return false;
+	}
+	init(NeovimConnector::connectToNeovim(std::exchange(m_restartAddress, {})));
+	// Neovim only supports :restart when it runs on the same machine as UI
+	m_shell->setNeovimIsLocal();
+	return true;
+}
+
 void MainWindow::reconnectNeovim()
 {
 	if (m_nvim->canReconnect()) {
@@ -306,6 +365,84 @@ void MainWindow::changeEvent(QEvent* ev)
 		emit activeChanged(*this);
 	}
 	QWidget::changeEvent(ev);
+}
+
+bool MainWindow::eventFilter(QObject* watched, QEvent* ev)
+{
+	if (watched == m_shell && ev->type() == QEvent::Resize) {
+		updateSizeHints();
+	}
+	return QMainWindow::eventFilter(watched, ev);
+}
+
+/// Let the window manager resize the window in whole grid cells:
+/// window size = base + n * cell, where base is everything but the shell.
+/// Only X11 (and XWayland) has size increments; on Wayland, see snapToGrid().
+void MainWindow::updateSizeHints() noexcept
+{
+	if (!m_shell) {
+		return;
+	}
+	if (QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) {
+		m_snapTimer.start(150);
+		return;
+	}
+	if (QGuiApplication::platformName() != QLatin1String("xcb")) {
+		return;
+	}
+	const QSize cell{ m_shell->cellSize() };
+	QSize base{ size() - m_shell->size() };
+	if (base.width() < 0 || base.height() < 0) {
+		return; // not laid out yet
+	}
+	// Qt 6 bug: a 0x0 base size isn't sent, so WMs would use the window's
+	// minimum size as the base instead, likely not cell-aligned.
+	// Work around it with a one-cell base: it allows cell-aligned sizes,
+	// at the cost of the grid sizes shown to the user by WM being off by 1.
+	// https://github.com/qt/qtbase/commit/25720f5a6365125d77400a26f11dbcfc950e5c5f
+	if (base.isNull()) {
+		base = cell;
+	}
+	setSizeIncrement(cell);
+	setBaseSize(base);
+}
+
+/// Wayland has no size increments, but a floating window may be smaller than
+/// the compositor asks, so round its size down to whole grid cells, as foot
+/// does. Unlike foot, only once resizing stops: Qt has already committed the
+/// compositor's size by then, so snapping each step would make the window
+/// shake when resized from the top or left.
+void MainWindow::snapToGrid() noexcept
+{
+	if (!m_shell || (windowState() & (Qt::WindowMaximized | Qt::WindowFullScreen))) {
+		return;
+	}
+	// Back at the size it was snapped from: the compositor insists on it, e.g.
+	// for a tiled window (Qt doesn't tell). Keep it, or they'd loop.
+	if (size() == m_snappedFrom) {
+		return;
+	}
+	const QSize cell{ m_shell->cellSize() };
+	const QSize shell{ m_shell->size() };
+	if (cell.isEmpty()) {
+		return;
+	}
+	// Round down, or up if that's below the minimum size: Muffin (Cinnamon)
+	// resizes Wayland windows below the minimum size they ask for
+	auto snap = [](int len, int extra, int cell, int min) noexcept
+	{
+		len -= extra;
+		while (len < min) {
+			len += cell;
+		}
+		return len;
+	};
+	const QSize snapped{ snap(width(), shell.width() % cell.width(), cell.width(), minimumWidth()),
+		snap(height(), shell.height() % cell.height(), cell.height(), minimumHeight()) };
+	if (snapped != size()) {
+		m_snappedFrom = size();
+		resize(snapped);
+	}
 }
 
 void MainWindow::handleNeovimAttachment(bool attached)

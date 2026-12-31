@@ -5,6 +5,7 @@
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QTabBar>
+#include <QTimer>
 
 #include "contextmenu.h"
 #include "errorwidget.h"
@@ -15,6 +16,9 @@
 #include "treeview.h"
 
 namespace NeovimQt {
+
+class X11TitleBar;
+class WaylandTitleBar;
 
 class MainWindow: public QMainWindow
 {
@@ -40,12 +44,14 @@ signals:
 protected:
 	virtual void closeEvent(QCloseEvent *ev) Q_DECL_OVERRIDE;
 	virtual void changeEvent(QEvent *ev) Q_DECL_OVERRIDE;
+	bool eventFilter(QObject* watched, QEvent* ev) Q_DECL_OVERRIDE;
 private slots:
 	void neovimSetTitle(const QString &title);
 	void neovimWidgetResized();
 	void neovimMaximized(bool);
 	void neovimForeground();
 	void neovimSuspend();
+	void neovimRestart(const QString& address);
 	void neovimFullScreen(bool);
 	void neovimFrameless(bool);
 	void neovimGuiCloseRequest(int);
@@ -65,6 +71,7 @@ private slots:
 
 private:
 	void init(NeovimConnector *);
+	bool attachToRestartedNeovim() noexcept;
 
 	NeovimConnector* m_nvim{ nullptr };
 	ErrorWidget* m_errorWidget{ nullptr };
@@ -76,19 +83,26 @@ private:
 	bool m_inCloseEvent{ false };
 	ContextMenu* m_contextMenu{ nullptr };
 	ScrollBar* m_scrollbar{ nullptr };
-	Tabline m_tabline;
+	Tabline* m_tabline{ nullptr };
 	int m_exitStatus{ 0 };
+	QString m_restartAddress;
 
 	// GuiAdaptive Color/Font/Style
 	bool m_isAdaptiveColorEnabled{ false };
 	bool m_isAdaptiveFontEnabled{ false };
 	QFont m_defaultFont;
 	QPalette m_defaultPalette;
+	X11TitleBar* m_x11TitleBar{ nullptr };
+	WaylandTitleBar* m_waylandTitleBar{ nullptr };
 
 	bool m_isActive{ false };
+	QTimer m_snapTimer;
+	QSize m_snappedFrom;
 
 	void updateAdaptiveColor() noexcept;
 	void updateAdaptiveFont() noexcept;
+	void updateSizeHints() noexcept;
+	void snapToGrid() noexcept;
 };
 
 } // namespace NeovimQt

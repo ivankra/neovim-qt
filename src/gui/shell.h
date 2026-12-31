@@ -46,6 +46,8 @@ public:
 	bool isNeovimBusy() const noexcept { return m_neovimBusy; }
 
 	bool isNeovimAttached() const noexcept { return m_attached; }
+	/// Neovim runs on this machine even if not spawned, e.g. after :restart
+	void setNeovimIsLocal() noexcept { m_isNeovimLocal = true; }
 
 	PopupMenu& getPopupMenu() noexcept
 	{
@@ -91,6 +93,7 @@ signals:
 	void neovimForeground();
 	void neovimOpacity(double);
 	void neovimSuspend();
+	void neovimRestart(const QString& address);
 	void neovimFullScreen(bool);
 	void neovimFrameless(bool);
 	void neovimGuiCloseRequest(int status = 0);
@@ -98,6 +101,7 @@ signals:
 	void neovimIsUnsupported();
 	void neovimShowContextMenu();
 	void colorsChanged();
+	void backgroundTypeChanged(bool isDark);
 
 	// GuiAdaptive Color/Font Signals
 	void setGuiAdaptiveColorEnabled(bool isEnabled);
@@ -202,7 +206,7 @@ protected:
 	void setCursorFromBusyState() noexcept;
 
 	// GuiFont
-	void updateGuiFontRegisters() noexcept;
+	void updateGuiFontRegisters(bool onAttach = false) noexcept;
 	void writeGuiFontQSettings() noexcept;
 	void handleGuiFontOption(quint32 msgid, quint64 fun, const QVariant& val) noexcept;
 	void handleGuiFontVariable(quint32 msgid, quint64 fun, const QVariant& val) noexcept;
@@ -216,6 +220,7 @@ private slots:
 private:
 	bool m_init_called{ false };
 	bool m_attached{ false };
+	bool m_isNeovimLocal{ false };
 	bool m_shown{ false };
 	NeovimConnector* m_nvim{ nullptr };
 
@@ -263,6 +268,8 @@ private:
 	ShellOptions m_options;
 	PopupMenu m_pum{ this };
 	bool m_mouseEnabled{ true };
+	// 'mousemoveevent' option: Neovim wants to receive mouse moves without a button pressed.
+	bool m_mouseMoveEvent{ false };
 
 	QWindow *m_window_handle{ nullptr };
 };

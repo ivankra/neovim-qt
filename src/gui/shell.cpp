@@ -172,6 +172,12 @@ QString Shell::escapeFontListEntry(QString value) noexcept
 	return value.replace('\\', QStringLiteral("\\\\")).replace(',', QStringLiteral("\\,"));
 }
 
+/// Quote a value as a Vim single-quoted string literal.
+static QString vimStringLiteral(QString value) noexcept
+{
+	return '\'' + value.replace('\'', QStringLiteral("''")) + '\'';
+}
+
 /// Set the GUI font, or display the current font
 ///
 /// @param fdesc Neovim font description string, "Fira Code:h11".
@@ -285,7 +291,7 @@ bool Shell::setGuiFontWide(const QString& fdesc) noexcept
 	return true;
 }
 
-void Shell::updateGuiFontRegisters() noexcept
+void Shell::updateGuiFontRegisters(bool onAttach) noexcept
 {
 	if (!m_attached || !m_nvim || !m_nvim->api0()) {
 		return;
@@ -299,7 +305,7 @@ void Shell::updateGuiFontRegisters() noexcept
 	connect(getOption,
 		&MsgpackRequest::finished,
 		this,
-		[this, timestamp](quint32 msg, quint64 _f, const QVariant& val) noexcept
+		[this, timestamp, onAttach](quint32 msg, quint64 _f, const QVariant& val) noexcept
 		{
 			if (timestamp != this->m_font_timestamp) {
 				// The font changed since the call
@@ -310,6 +316,18 @@ void Shell::updateGuiFontRegisters() noexcept
 			const QString oldFont{ val.toString() };
 			const QString newFont{ escapeFontListEntry(fontDesc()) };
 			if (newFont.compare(oldFont, Qt::CaseInsensitive) == 0) {
+				return;
+			}
+
+			if (onAttach) {
+				// Skip if the config set 'guifont'. Check inside Neovim,
+				// as the read may be stale / race with option_set message.
+				m_nvim->api0()->vim_command(QStringLiteral(
+					"if !(exists('*nvim_get_option_info2') ? nvim_get_option_info2('guifont', {})"
+					" : exists('*nvim_get_option_info') ? nvim_get_option_info('guifont')"
+					" : {'was_set': 0}).was_set | let &guifont = %1 | endif")
+						.arg(vimStringLiteral(newFont))
+						.toUtf8());
 				return;
 			}
 
@@ -371,9 +389,9 @@ void Shell::setAttached(bool attached)
 
 		updateClientInfo();
 
-		if (m_nvim->connectionType() == NeovimConnector::SpawnedConnection) {
+		if (m_isNeovimLocal || m_nvim->connectionType() == NeovimConnector::SpawnedConnection) {
 			// Re-add runtime to rtp: plugin managers (e.g. lazy.nvim) may have reset it.
-			// but only if nvim is spawned
+			// but only if nvim is local, the path is meaningless elsewhere
 			auto runtimeDir = App::getRuntimePath();
 			if (!runtimeDir.isEmpty()) {
 				const QString rtpCmd{ QString{ "let &rtp.=',%1'" }.arg(runtimeDir) };
@@ -399,7 +417,7 @@ void Shell::setAttached(bool attached)
 
 	// Issue #868: When GuiFont is loaded on startup, m_nvim is not attached yet.
 	// We are connected now, loop-back and update the registers with the correct values.
-	updateGuiFontRegisters();
+	updateGuiFontRegisters(true /*onAttach*/);
 
 	update();
 }
@@ -425,13 +443,11 @@ void Shell::init()
 	connect(
 		m_nvim->api0(), &NeovimApi0::neovimNotification, this, &Shell::handleNeovimNotification);
 	connect(m_nvim->api0(), &NeovimApi0::on_ui_try_resize, this, &Shell::neovimResizeFinished);
+	// A failed resize must not block later ones
+	connect(m_nvim->api0(), &NeovimApi0::err_ui_try_resize, this, &Shell::neovimResizeFinished);
 
-	QRect screenRect{};
-	if (this->screen()) {
-		screenRect = this->screen()->availableGeometry();
-	}
-	const int64_t shellWidth = screenRect.width() / cellSize().width();
-	const int64_t shellHeight = screenRect.height() / cellSize().height();
+	const int64_t shellWidth = width() / cellSize().width();
+	const int64_t shellHeight = height() / cellSize().height();
 	QVariantMap options;
 	if (m_options.IsTablineEnabled()) {
 		options.insert("ext_tabline", true);
@@ -727,7 +743,13 @@ void Shell::handleRedraw(const QByteArray& name, const QVariantList& opargs)
 		handleGridScroll(opargs);
 	} else if (name == "hl_group_set") {
 		handleHighlightGroupSet(opargs);
-	} else {
+	}
+	else if (name == "restart") {
+		if (!opargs.isEmpty()) {
+			emit neovimRestart(m_nvim->decode(opargs.at(0).toByteArray()));
+		}
+	}
+	else {
 		// Uncomment for writing new event handling code.
 		// qDebug() << "Received unknown redraw notification" << name << opargs;
 	}
@@ -1034,6 +1056,9 @@ void Shell::handleExtGuiOption(const QString& name, const QVariant& value)
 	else if (name == "RenderFontAttr") {
 		setRenderFontAttr(value.toBool());
 	}
+	else if (name == "RenderBuiltinGlyphs") {
+		setRenderBuiltinGlyphs(value.toBool());
+	}
 	else {
 		// Uncomment for writing new event handling code.
 		// qDebug() << "Unknown GUI Option" << name << value;
@@ -1069,7 +1094,11 @@ void Shell::handleSetOption(const QVariantList& opargs)
 		handleGuiFontWide(value);
 	} else if (name == "linespace") {
 		handleLineSpace(value);
-	} else {
+	}
+	else if (name == "mousemoveevent") {
+		m_mouseMoveEvent = variant_not_zero(value);
+	}
+	else {
 		// Uncomment for writing new event handling code.
 		// qDebug() << "Received unknown option" << name << value;
 	}
@@ -1541,6 +1570,9 @@ void Shell::neovimMouseEvent(QMouseEvent* ev)
 		else if (ev->buttons() & Qt::MiddleButton) {
 			bt = Qt::MiddleButton;
 		}
+		else if (m_mouseMoveEvent && ev->buttons() == Qt::NoButton) {
+			bt = Qt::NoButton; // <MouseMove>
+		}
 		else {
 			return;
 		}
@@ -1731,38 +1763,38 @@ bool Shell::event(QEvent *event)
 /// row/column count.
 void Shell::resizeNeovim(const QSize& newSize)
 {
-	int n_cols = newSize.width()/cellSize().width();
-	int n_rows = newSize.height()/cellSize().height();
+	// Neovim rejects a 0x0 grid, e.g. when the window is a few pixels small
+	const int n_cols = qMax(1, newSize.width() / cellSize().width());
+	const int n_rows = qMax(1, newSize.height() / cellSize().height());
 	resizeNeovim(n_cols, n_rows);
 }
 
 /// Resize remote Neovim.
 ///
 /// Neovim ignores concurrent resizes. If you call this method while
-/// a resize is already in progress, the later call is delayed until
+/// a resize is already in progress, the latest call is delayed until
 /// the previous one is finished.
 void Shell::resizeNeovim(int n_cols, int n_rows)
 {
-	if (!m_nvim || (n_cols == columns() && n_rows == rows())) {
+	if (!m_nvim) {
 		return;
 	}
 
-	auto newsize = QSize(n_cols, n_rows);
-
-	if (m_resizing.isValid() && m_resizing == newsize) {
-		// Do not trigger two consecutive resizes for the same size.
-		// Neovim may fail to resize and issue a resize event that
-		// would result in a loop
-		return;
-	}
+	const QSize newsize{ n_cols, n_rows };
 
 	if (m_resizing.isValid()) {
-		m_resize_neovim_pending = newsize;
+		// The latest size wins, even if it's the one in flight or the
+		// current one: an earlier pending size is stale.
+		m_resize_neovim_pending = (newsize == m_resizing) ? QSize() : newsize;
+		return;
 	}
-	else {
-		m_nvim->api0()->ui_try_resize(n_cols, n_rows);
-		m_resizing = newsize;
+
+	if (n_cols == columns() && n_rows == rows()) {
+		return;
 	}
+
+	m_nvim->api0()->ui_try_resize(n_cols, n_rows);
+	m_resizing = newsize;
 }
 
 void Shell::resizeEvent(QResizeEvent *ev)
@@ -1784,9 +1816,9 @@ void Shell::neovimResizeFinished()
 	m_resizing = QSize();
 
 	if (m_resize_neovim_pending.isValid()) {
-		resizeNeovim(m_resize_neovim_pending.width(),
-				m_resize_neovim_pending.height());
+		const QSize pending{ m_resize_neovim_pending };
 		m_resize_neovim_pending = QSize();
+		resizeNeovim(pending.width(), pending.height());
 	}
 }
 
@@ -2088,6 +2120,8 @@ void Shell::handleGetBackgroundOption(quint32 msgid, quint64 fun, const QVariant
 		setBackgroundType(Background::Light);
 		update();
 	}
+
+	emit backgroundTypeChanged(getBackgroundType() == Background::Dark);
 }
 
 } // namespace NeovimQt

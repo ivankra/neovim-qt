@@ -35,7 +35,7 @@ endfunction
 " Notify the GUI when exiting Neovim
 augroup nvim_gui_shim
   autocmd!
-  autocmd VimLeave * call GuiClose()
+  autocmd VimLeave * if get(v:, 'exitreason', '') !~# '^restart' | call GuiClose() | endif
 augroup END
 
 " A replacement for foreground()
@@ -295,6 +295,12 @@ function! s:GuiRenderFontAttr(enable) abort
 	call s:notify_all_uis('Gui', 'Option', 'RenderFontAttr', a:enable)
 endfunction
 command! -nargs=1 GuiRenderFontAttr call s:GuiRenderFontAttr(<args>)
+
+" Enable/Disable drawing box drawing, block, sextant and powerline glyphs instead of the font's
+function! s:GuiRenderBuiltinGlyphs(enable) abort
+	call s:notify_all_uis('Gui', 'Option', 'RenderBuiltinGlyphs', a:enable)
+endfunction
+command! -nargs=1 GuiRenderBuiltinGlyphs call s:GuiRenderBuiltinGlyphs(<args>)
 
 " Set window transparency, forwards to Qt setWindowOpacity
 function! s:GuiWindowOpacityCommand(value) abort
